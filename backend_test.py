@@ -149,7 +149,10 @@ def test_daily_limit():
                 print_success(f"  Request {i+1} successful, remaining: {remaining}")
             elif response.status_code == 429:
                 limit_reached = True
-                error_data = await response.json() if hasattr(response, 'json') else {"detail": "Limit reached"}
+                try:
+                    error_data = response.json()
+                except:
+                    error_data = {"detail": "Limit reached"}
                 print_success(f"  Daily limit triggered at request {i+1} (expected)")
                 break
             else:
