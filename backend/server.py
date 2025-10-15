@@ -291,6 +291,143 @@ async def get_user_stats(device_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Kullanıcı bilgileri alınırken hata: {str(e)}")
 
+# ============= GOOGLE AUTH ENDPOINTS =============
+
+@app.post("/api/auth/process-session")
+async def process_session(request: Request, response: Response, x_session_id: str = Header(None)):
+    """Process Emergent Auth session_id and create user session"""
+    try:
+        if not x_session_id:
+            raise HTTPException(status_code=400, detail="Session ID required")
+        
+        # Call Emergent Auth to get user data
+        async with httpx.AsyncClient() as client:
+            auth_response = await client.get(
+                "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
+                headers={"X-Session-ID": x_session_id}
+            )
+            
+            if auth_response.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid session")
+            
+            user_data = auth_response.json()
+        
+        # Check if user exists
+        user = await users_collection.find_one({"email": user_data["email"]})
+        
+        if not user:
+            # Create new user
+            user = {
+                "email": user_data["email"],
+                "name": user_data.get("name", ""),
+                "picture": user_data.get("picture", ""),
+                "google_id": user_data["id"],
+                "is_premium": False,
+                "daily_count": 0,
+                "last_reset": datetime.now(timezone.utc),
+                "created_at": datetime.now(timezone.utc)
+            }
+            result = await users_collection.insert_one(user)
+            user["_id"] = result.inserted_id
+        
+        # Create session with 7 days expiry
+        session = {
+            "user_id": str(user["_id"]),
+            "email": user["email"],
+            "session_token": user_data["session_token"],
+            "expires_at": datetime.now(timezone.utc) + timedelta(days=7),
+            "created_at": datetime.now(timezone.utc)
+        }
+        await sessions_collection.insert_one(session)
+        
+        # Set httpOnly cookie
+        response.set_cookie(
+            key="session_token",
+            value=user_data["session_token"],
+            httponly=True,
+            secure=True,
+            samesite="none",
+            max_age=7 * 24 * 60 * 60,  # 7 days
+            path="/"
+        )
+        
+        return {
+            "success": True,
+            "user": {
+                "id": str(user["_id"]),
+                "email": user["email"],
+                "name": user.get("name", ""),
+                "picture": user.get("picture", ""),
+                "is_premium": user.get("is_premium", False)
+            }
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Session processing error: {str(e)}")
+
+@app.get("/api/auth/session")
+async def get_session(request: Request):
+    """Check if user has valid session"""
+    try:
+        # Get session token from cookie
+        session_token = request.cookies.get("session_token")
+        
+        if not session_token:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        
+        # Find session
+        session = await sessions_collection.find_one({"session_token": session_token})
+        
+        if not session:
+            raise HTTPException(status_code=401, detail="Invalid session")
+        
+        # Check if expired
+        if session["expires_at"] < datetime.now(timezone.utc):
+            await sessions_collection.delete_one({"_id": session["_id"]})
+            raise HTTPException(status_code=401, detail="Session expired")
+        
+        # Get user data
+        user = await users_collection.find_one({"_id": ObjectId(session["user_id"])})
+        
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        
+        return {
+            "authenticated": True,
+            "user": {
+                "id": str(user["_id"]),
+                "email": user["email"],
+                "name": user.get("name", ""),
+                "picture": user.get("picture", ""),
+                "is_premium": user.get("is_premium", False)
+            }
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Session check error: {str(e)}")
+
+@app.post("/api/auth/logout")
+async def logout(request: Request, response: Response):
+    """Logout user and clear session"""
+    try:
+        session_token = request.cookies.get("session_token")
+        
+        if session_token:
+            # Delete session from database
+            await sessions_collection.delete_one({"session_token": session_token})
+        
+        # Clear cookie
+        response.delete_cookie(key="session_token", path="/")
+        
+        return {"success": True, "message": "Logged out successfully"}
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Logout error: {str(e)}")
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8001)
