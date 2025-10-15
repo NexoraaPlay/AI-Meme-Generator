@@ -735,66 +735,70 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.mainContainer}>
-        {activeTab === 'home' && renderHome()}
-        {activeTab === 'template' && renderTemplateScreen()}
-        {activeTab === 'ai' && renderAIScreen()}
-        {activeTab === 'gallery' && renderGallery()}
-        {activeTab === 'premium' && renderPremium()}
+      {showLogin ? (
+        renderLogin()
+      ) : (
+        <View style={styles.mainContainer}>
+          {activeTab === 'home' && renderHome()}
+          {activeTab === 'template' && renderTemplateScreen()}
+          {activeTab === 'ai' && renderAIScreen()}
+          {activeTab === 'gallery' && renderGallery()}
+          {activeTab === 'premium' && renderPremium()}
 
-        {/* Interstitial Ad Placeholder */}
-        {showAdPlaceholder && (
-          <Modal visible={showAdPlaceholder} transparent animationType="fade">
-            <View style={styles.interstitialAd}>
-              <Text style={styles.interstitialAdText}>📢 AdMob Interstitial Ad</Text>
-              <Text style={styles.interstitialAdSubtext}>Reklam yükleniyor...</Text>
-              <TouchableOpacity
-                style={styles.interstitialClose}
-                onPress={() => setShowAdPlaceholder(false)}
-              >
-                <Text style={styles.interstitialCloseText}>✕ Kapat</Text>
-              </TouchableOpacity>
-            </View>
-          </Modal>
-        )}
+          {/* Interstitial Ad Placeholder */}
+          {showAdPlaceholder && (
+            <Modal visible={showAdPlaceholder} transparent animationType="fade">
+              <View style={styles.interstitialAd}>
+                <Text style={styles.interstitialAdText}>📢 AdMob Interstitial Ad</Text>
+                <Text style={styles.interstitialAdSubtext}>Reklam yükleniyor...</Text>
+                <TouchableOpacity
+                  style={styles.interstitialClose}
+                  onPress={() => setShowAdPlaceholder(false)}
+                >
+                  <Text style={styles.interstitialCloseText}>✕ Kapat</Text>
+                </TouchableOpacity>
+              </View>
+            </Modal>
+          )}
 
-        <View style={styles.tabBar}>
-          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('home')}>
-            <Text style={[styles.tabIcon, activeTab === 'home' ? styles.tabIconActive : null]}>🏠</Text>
-            <Text style={[styles.tabLabel, activeTab === 'home' ? styles.tabLabelActive : null]}>
-              {language === 'tr' ? 'Ana Sayfa' : 'Home'}
-            </Text>
-          </TouchableOpacity>
+          <View style={styles.tabBar}>
+            <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('home')}>
+              <Text style={[styles.tabIcon, activeTab === 'home' ? styles.tabIconActive : null]}>🏠</Text>
+              <Text style={[styles.tabLabel, activeTab === 'home' ? styles.tabLabelActive : null]}>
+                {language === 'tr' ? 'Ana Sayfa' : 'Home'}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('template')}>
-            <Text style={[styles.tabIcon, activeTab === 'template' ? styles.tabIconActive : null]}>🖼️</Text>
-            <Text style={[styles.tabLabel, activeTab === 'template' ? styles.tabLabelActive : null]}>
-              {language === 'tr' ? 'Template' : 'Template'}
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('template')}>
+              <Text style={[styles.tabIcon, activeTab === 'template' ? styles.tabIconActive : null]}>🖼️</Text>
+              <Text style={[styles.tabLabel, activeTab === 'template' ? styles.tabLabelActive : null]}>
+                {language === 'tr' ? 'Template' : 'Template'}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('ai')}>
-            <Text style={[styles.tabIcon, activeTab === 'ai' ? styles.tabIconActive : null]}>🤖</Text>
-            <Text style={[styles.tabLabel, activeTab === 'ai' ? styles.tabLabelActive : null]}>
-              AI Meme
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('ai')}>
+              <Text style={[styles.tabIcon, activeTab === 'ai' ? styles.tabIconActive : null]}>🤖</Text>
+              <Text style={[styles.tabLabel, activeTab === 'ai' ? styles.tabLabelActive : null]}>
+                AI Meme
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('gallery')}>
-            <Text style={[styles.tabIcon, activeTab === 'gallery' ? styles.tabIconActive : null]}>🖼️</Text>
-            <Text style={[styles.tabLabel, activeTab === 'gallery' ? styles.tabLabelActive : null]}>
-              {language === 'tr' ? 'Galeri' : 'Gallery'}
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('gallery')}>
+              <Text style={[styles.tabIcon, activeTab === 'gallery' ? styles.tabIconActive : null]}>📸</Text>
+              <Text style={[styles.tabLabel, activeTab === 'gallery' ? styles.tabLabelActive : null]}>
+                {language === 'tr' ? 'Galeri' : 'Gallery'}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('premium')}>
-            <Text style={[styles.tabIcon, activeTab === 'premium' ? styles.tabIconActive : null]}>✨</Text>
-            <Text style={[styles.tabLabel, activeTab === 'premium' ? styles.tabLabelActive : null]}>
-              Premium
-            </Text>
-          </TouchableOpacity>
+            <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('premium')}>
+              <Text style={[styles.tabIcon, activeTab === 'premium' ? styles.tabIconActive : null]}>✨</Text>
+              <Text style={[styles.tabLabel, activeTab === 'premium' ? styles.tabLabelActive : null]}>
+                Premium
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      )}
     </SafeAreaView>
   );
 }
