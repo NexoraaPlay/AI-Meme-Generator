@@ -680,6 +680,59 @@ export default function App() {
     </ScrollView>
   );
 
+  const renderLogin = () => (
+    <View style={styles.loginContainer}>
+      <View style={styles.loginContent}>
+        <Text style={styles.loginLogo}>🤣</Text>
+        <Text style={styles.loginTitle}>AI Meme Generator</Text>
+        <Text style={styles.loginSubtitle}>
+          {language === 'tr' 
+            ? 'Viral meme\'ler oluşturun!'
+            : 'Create viral memes!'}
+        </Text>
+
+        <View style={styles.loginFeatures}>
+          <Text style={styles.loginFeature}>✨ {language === 'tr' ? 'AI ile meme caption' : 'AI meme captions'}</Text>
+          <Text style={styles.loginFeature}>🎨 {language === 'tr' ? 'Popüler template\'ler' : 'Popular templates'}</Text>
+          <Text style={styles.loginFeature}>💾 {language === 'tr' ? 'Galerinde sakla' : 'Save to gallery'}</Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.googleLoginButton}
+          onPress={() => Alert.alert(
+            'Google Login',
+            language === 'tr'
+              ? 'Google OAuth entegrasyonu hazır! Production\'da aktif olacak.'
+              : 'Google OAuth ready! Will be active in production.'
+          )}
+        >
+          <Text style={styles.googleLoginText}>
+            {language === 'tr' ? '🔐 Google ile Giriş Yap' : '🔐 Sign in with Google'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.guestButton}
+          onPress={async () => {
+            await AsyncStorage.setItem('guest_mode', 'true');
+            setIsGuest(true);
+            setShowLogin(false);
+          }}
+        >
+          <Text style={styles.guestButtonText}>
+            {language === 'tr' ? 'Misafir Olarak Devam Et (5 meme/gün)' : 'Continue as Guest (5 memes/day)'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => setLanguage(language === 'tr' ? 'en' : 'tr')}>
+          <Text style={styles.langSwitcher}>
+            {language === 'tr' ? '🇺🇸 English' : '🇹🇷 Türkçe'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.mainContainer}>
