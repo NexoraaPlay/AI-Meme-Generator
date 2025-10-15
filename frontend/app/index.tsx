@@ -330,7 +330,7 @@ export default function App() {
               key={cat.id}
               style={[
                 styles.categoryChip,
-                selectedCategory === cat.id && styles.categoryChipSelected,
+                selectedCategory === cat.id ? styles.categoryChipSelected : null,
               ]}
               onPress={() => setSelectedCategory(cat.id)}
             >
@@ -338,7 +338,7 @@ export default function App() {
               <Text
                 style={[
                   styles.categoryChipText,
-                  selectedCategory === cat.id && styles.categoryChipTextSelected,
+                  selectedCategory === cat.id ? styles.categoryChipTextSelected : null,
                 ]}
               >
                 {cat.name}
