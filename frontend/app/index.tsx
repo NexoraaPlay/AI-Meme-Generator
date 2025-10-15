@@ -621,15 +621,18 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cardBg,
     borderRadius: 16,
     alignItems: 'center',
+    minHeight: 120,
+    justifyContent: 'center',
   },
   categoryEmoji: {
     fontSize: 48,
-    marginBottom: 8,
+    marginBottom: 12,
   },
   categoryName: {
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.text,
+    textAlign: 'center',
   },
   label: {
     fontSize: 16,
