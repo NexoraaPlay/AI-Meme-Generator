@@ -1,13 +1,14 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from motor.motor_asyncio import AsyncIOMotorClient
 from bson import ObjectId
 import os
 from dotenv import load_dotenv
 import base64
+import httpx
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.llm.openai.image_generation import OpenAIImageGeneration
 
@@ -32,6 +33,7 @@ db = client.story_app
 # Collections
 stories_collection = db.stories
 users_collection = db.users
+sessions_collection = db.sessions
 
 # Get Emergent LLM Key
 EMERGENT_LLM_KEY = os.getenv("EMERGENT_LLM_KEY", "")
