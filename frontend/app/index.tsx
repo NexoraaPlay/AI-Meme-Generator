@@ -111,17 +111,26 @@ export default function App() {
   };
 
   const handleGenerateStory = async () => {
+    console.log('🔍 DEBUG: handleGenerateStory called');
+    console.log('🔍 DEBUG: selectedCategory:', selectedCategory);
+    console.log('🔍 DEBUG: prompt:', prompt);
+    console.log('🔍 DEBUG: deviceId:', deviceId);
+    console.log('🔍 DEBUG: BACKEND_URL:', BACKEND_URL);
+    
     if (!selectedCategory || !prompt.trim()) {
+      console.log('🔍 DEBUG: Validation failed - showing alert');
       Alert.alert('Uyarı', 'Lütfen kategori seçin ve bir konu girin');
       return;
     }
 
+    console.log('🔍 DEBUG: Validation passed - starting story generation');
     Keyboard.dismiss();
     setLoading(true);
     setGeneratedStory(null);
     setStoryImage('');
 
     try {
+      console.log('🔍 DEBUG: Making API call to:', `${BACKEND_URL}/api/stories/generate`);
       const response = await fetch(`${BACKEND_URL}/api/stories/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -132,7 +141,9 @@ export default function App() {
         }),
       });
 
+      console.log('🔍 DEBUG: API response status:', response.status);
       const data = await response.json();
+      console.log('🔍 DEBUG: API response data:', data);
 
       if (!response.ok) {
         throw new Error(data.detail || 'Hikaye oluşturulamadı');
@@ -144,6 +155,7 @@ export default function App() {
       // Generate image automatically
       await handleGenerateImage(data.story);
     } catch (error: any) {
+      console.log('🔍 DEBUG: Error occurred:', error.message);
       Alert.alert('Hata', error.message || 'Hikaye oluşturulurken bir hata oluştu');
     } finally {
       setLoading(false);
