@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-AI Story Creator Backend API Testing
-Tests all backend endpoints with comprehensive scenarios
+AI Meme Generator Backend API Testing
+Tests all meme generator endpoints as specified in the review request
 """
 
 import requests
@@ -12,7 +12,7 @@ from datetime import datetime
 
 # Backend URL from frontend .env
 BACKEND_URL = "https://revenue-maker-20.preview.emergentagent.com/api"
-TEST_DEVICE_ID = "test_device_123"
+TEST_DEVICE_ID = "test_device_meme_123"
 
 class Colors:
     GREEN = '\033[92m'
