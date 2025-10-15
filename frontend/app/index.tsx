@@ -14,31 +14,31 @@ import {
   Platform,
   KeyboardAvoidingView,
   Keyboard,
+  Share,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Constants from 'expo-constants';
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8001';
 
-interface Category {
+interface Template {
   id: string;
   name: string;
-  emoji: string;
+  image_url: string;
 }
 
-interface Story {
+interface Meme {
   id: string;
-  title: string;
-  content: string;
+  caption: string;
   image_base64: string;
-  category: string;
+  meme_type: string;
+  language: string;
   created_at: string;
 }
 
 const COLORS = {
-  primary: '#6366F1',
+  primary: '#10B981',
   secondary: '#8B5CF6',
   background: '#0F172A',
   cardBg: '#1E293B',
@@ -50,31 +50,33 @@ const COLORS = {
 };
 
 export default function App() {
-  const [deviceId, setDeviceId] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'home' | 'create' | 'gallery' | 'premium'>('home');
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string>('');
-  const [prompt, setPrompt] = useState<string>('');
+  const [userIdentifier, setUserIdentifier] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<'home' | 'template' | 'ai' | 'gallery' | 'premium'>('home');
+  const [language, setLanguage] = useState<'tr' | 'en'>('tr');
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [selectedTemplate, setSelectedTemplate] = useState<Template | null>(null);
+  const [topic, setTopic] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
-  const [generatedStory, setGeneratedStory] = useState<any>(null);
-  const [storyImage, setStoryImage] = useState<string>('');
-  const [myStories, setMyStories] = useState<Story[]>([]);
-  const [selectedStory, setSelectedStory] = useState<Story | null>(null);
+  const [generatedMeme, setGeneratedMeme] = useState<any>(null);
+  const [memeImage, setMemeImage] = useState<string>('');
+  const [myMemes, setMyMemes] = useState<Meme[]>([]);
+  const [selectedMeme, setSelectedMeme] = useState<Meme | null>(null);
   const [userStats, setUserStats] = useState<any>(null);
-  const [loadingImage, setLoadingImage] = useState<boolean>(false);
+  const [showAdPlaceholder, setShowAdPlaceholder] = useState<boolean>(false);
+  const [memeCount, setMemeCount] = useState<number>(0);
 
   useEffect(() => {
     initializeApp();
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'gallery' && deviceId) {
-      loadMyStories();
+    if (activeTab === 'gallery' && userIdentifier) {
+      loadMyMemes();
     }
-    if (deviceId) {
+    if (userIdentifier) {
       loadUserStats();
     }
-  }, [activeTab, deviceId]);
+  }, [activeTab, userIdentifier]);
 
   const initializeApp = async () => {
     try {
@@ -83,318 +85,457 @@ export default function App() {
         id = `device_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
         await AsyncStorage.setItem('device_id', id);
       }
-      setDeviceId(id);
-      await loadCategories();
+      setUserIdentifier(id);
+      await loadTemplates();
     } catch (error) {
-      console.error('Initialization error:', error);
+      console.error('Init error:', error);
     }
   };
 
-  const loadCategories = async () => {
+  const loadTemplates = async () => {
     try {
-      const response = await fetch(`${BACKEND_URL}/api/categories`);
+      const response = await fetch(`${BACKEND_URL}/api/templates`);
       const data = await response.json();
-      console.log('Categories loaded:', data.categories);
-      setCategories(data.categories);
+      setTemplates(data.templates);
     } catch (error) {
-      console.error('Error loading categories:', error);
-      // Fallback kategoriler
-      const fallbackCategories = [
-        { id: 'adventure', name: 'Macera', emoji: '🗺️' },
-        { id: 'romance', name: 'Romantik', emoji: '💕' },
-        { id: 'scifi', name: 'Bilim Kurgu', emoji: '🚀' },
-        { id: 'horror', name: 'Korku', emoji: '👻' },
-        { id: 'fantasy', name: 'Fantastik', emoji: '🧙' },
-        { id: 'mystery', name: 'Gizem', emoji: '🔍' },
-      ];
-      console.log('Using fallback categories:', fallbackCategories);
-      setCategories(fallbackCategories);
+      console.error('Error loading templates:', error);
     }
   };
 
   const loadUserStats = async () => {
     try {
-      const response = await fetch(`${BACKEND_URL}/api/user/stats/${deviceId}`);
+      const response = await fetch(`${BACKEND_URL}/api/user/stats/${userIdentifier}`);
       const data = await response.json();
       setUserStats(data);
     } catch (error) {
-      console.error('Error loading user stats:', error);
+      console.error('Error loading stats:', error);
     }
   };
 
-  const handleGenerateStory = async () => {
-    console.log('🔍 DEBUG: handleGenerateStory called');
-    console.log('🔍 DEBUG: selectedCategory:', selectedCategory);
-    console.log('🔍 DEBUG: prompt:', prompt);
-    console.log('🔍 DEBUG: deviceId:', deviceId);
-    console.log('🔍 DEBUG: BACKEND_URL:', BACKEND_URL);
-    
-    if (!selectedCategory || !prompt.trim()) {
-      console.log('🔍 DEBUG: Validation failed - showing alert');
-      Alert.alert('Uyarı', 'Lütfen kategori seçin ve bir konu girin');
+  const handleGenerateCaption = async () => {
+    if (!topic.trim()) {
+      Alert.alert(
+        language === 'tr' ? 'Uyarı' : 'Warning',
+        language === 'tr' ? 'Lütfen bir konu girin' : 'Please enter a topic'
+      );
       return;
     }
 
-    console.log('🔍 DEBUG: Validation passed - starting story generation');
     Keyboard.dismiss();
     setLoading(true);
-    setGeneratedStory(null);
-    setStoryImage('');
+    setGeneratedMeme(null);
 
     try {
-      console.log('🔍 DEBUG: Making API call to:', `${BACKEND_URL}/api/stories/generate`);
-      const response = await fetch(`${BACKEND_URL}/api/stories/generate`, {
+      const response = await fetch(`${BACKEND_URL}/api/memes/generate-caption`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          category: selectedCategory,
-          prompt: prompt.trim(),
-          device_id: deviceId,
+          topic: topic.trim(),
+          language,
+          user_identifier: userIdentifier,
+          template_id: selectedTemplate?.id,
         }),
       });
 
-      console.log('🔍 DEBUG: API response status:', response.status);
       const data = await response.json();
-      console.log('🔍 DEBUG: API response data:', data);
 
       if (!response.ok) {
-        throw new Error(data.detail || 'Hikaye oluşturulamadı');
+        throw new Error(data.detail || 'Caption generation failed');
       }
 
-      setGeneratedStory(data);
+      setGeneratedMeme(data);
+      setMemeImage(selectedTemplate?.image_url || '');
       await loadUserStats();
       
-      // Generate image automatically
-      await handleGenerateImage(data.story);
+      // Show interstitial ad placeholder every 3 memes
+      setMemeCount(prev => {
+        const newCount = prev + 1;
+        if (newCount % 3 === 0) {
+          setShowAdPlaceholder(true);
+          setTimeout(() => setShowAdPlaceholder(false), 3000);
+        }
+        return newCount;
+      });
     } catch (error: any) {
-      console.log('🔍 DEBUG: Error occurred:', error.message);
-      Alert.alert('Hata', error.message || 'Hikaye oluşturulurken bir hata oluştu');
+      Alert.alert(
+        language === 'tr' ? 'Hata' : 'Error',
+        error.message || 'An error occurred'
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGenerateImage = async (storyText: string) => {
-    setLoadingImage(true);
+  const handleGenerateFullMeme = async () => {
+    if (!topic.trim()) {
+      Alert.alert(
+        language === 'tr' ? 'Uyarı' : 'Warning',
+        language === 'tr' ? 'Lütfen bir konu girin' : 'Please enter a topic'
+      );
+      return;
+    }
+
+    Keyboard.dismiss();
+    setLoading(true);
+    setGeneratedMeme(null);
+    setMemeImage('');
+
     try {
-      const response = await fetch(`${BACKEND_URL}/api/stories/generate-image`, {
+      const response = await fetch(`${BACKEND_URL}/api/memes/generate-full`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          story_text: storyText,
-          device_id: deviceId,
+          topic: topic.trim(),
+          language,
+          user_identifier: userIdentifier,
         }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || 'Görsel oluşturulamadı');
+        throw new Error(data.detail || 'Meme generation failed');
       }
 
-      setStoryImage(data.image_base64);
+      setGeneratedMeme(data);
+      setMemeImage(data.image_base64);
+      await loadUserStats();
+      
+      setMemeCount(prev => {
+        const newCount = prev + 1;
+        if (newCount % 3 === 0) {
+          setShowAdPlaceholder(true);
+          setTimeout(() => setShowAdPlaceholder(false), 3000);
+        }
+        return newCount;
+      });
     } catch (error: any) {
-      Alert.alert('Uyarı', 'Görsel oluşturulamadı, ancak hikaye hazır!');
+      Alert.alert(
+        language === 'tr' ? 'Hata' : 'Error',
+        error.message || 'An error occurred'
+      );
     } finally {
-      setLoadingImage(false);
+      setLoading(false);
     }
   };
 
-  const handleSaveStory = async () => {
-    if (!generatedStory || !storyImage) {
-      Alert.alert('Uyarı', 'Hikaye ve görsel oluşturulmalı');
+  const handleSaveMeme = async () => {
+    if (!generatedMeme || !memeImage) {
+      Alert.alert(
+        language === 'tr' ? 'Uyarı' : 'Warning',
+        language === 'tr' ? 'Önce meme oluşturun' : 'Generate a meme first'
+      );
       return;
     }
 
     try {
-      const response = await fetch(`${BACKEND_URL}/api/stories/save`, {
+      const response = await fetch(`${BACKEND_URL}/api/memes/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          device_id: deviceId,
-          title: generatedStory.title,
-          content: generatedStory.story,
-          image_base64: storyImage,
-          category: selectedCategory,
+          user_identifier: userIdentifier,
+          caption: generatedMeme.caption,
+          image_base64: memeImage,
+          meme_type: activeTab === 'ai' ? 'ai_full' : 'template',
+          language,
+          template_id: selectedTemplate?.id,
         }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.detail || 'Kaydedilemedi');
+        throw new Error(data.detail || 'Save failed');
       }
 
-      Alert.alert('Başarılı!', 'Hikaye galerinize kaydedildi!', [
+      Alert.alert(
+        language === 'tr' ? 'Başarılı!' : 'Success!',
+        language === 'tr' ? 'Meme galeriye kaydedildi!' : 'Meme saved to gallery!',
+        [
+          {
+            text: language === 'tr' ? 'Galeriye Git' : 'Go to Gallery',
+            onPress: () => {
+              setActiveTab('gallery');
+              resetForm();
+            },
+          },
+          { text: 'OK' },
+        ]
+      );
+    } catch (error: any) {
+      Alert.alert(
+        language === 'tr' ? 'Hata' : 'Error',
+        error.message || 'Save failed'
+      );
+    }
+  };
+
+  const handleShareMeme = async () => {
+    try {
+      await Share.share({
+        message: generatedMeme.caption,
+        title: 'Check out this meme!',
+      });
+    } catch (error) {
+      console.error('Share error:', error);
+    }
+  };
+
+  const resetForm = () => {
+    setGeneratedMeme(null);
+    setMemeImage('');
+    setTopic('');
+    setSelectedTemplate(null);
+  };
+
+  const loadMyMemes = async () => {
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/memes/list/${userIdentifier}`);
+      const data = await response.json();
+      setMyMemes(data.memes || []);
+    } catch (error) {
+      console.error('Error loading memes:', error);
+    }
+  };
+
+  const handleDeleteMeme = async (memeId: string) => {
+    Alert.alert(
+      language === 'tr' ? 'Sil' : 'Delete',
+      language === 'tr' ? 'Bu meme\'i silmek istediğinize emin misiniz?' : 'Are you sure you want to delete this meme?',
+      [
+        { text: language === 'tr' ? 'İptal' : 'Cancel', style: 'cancel' },
         {
-          text: 'Galeriye Git',
-          onPress: () => {
-            setActiveTab('gallery');
-            setGeneratedStory(null);
-            setStoryImage('');
-            setPrompt('');
-            setSelectedCategory('');
+          text: language === 'tr' ? 'Sil' : 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await fetch(`${BACKEND_URL}/api/memes/${memeId}`, {
+                method: 'DELETE',
+              });
+              await loadMyMemes();
+              setSelectedMeme(null);
+            } catch (error) {
+              Alert.alert('Error', 'Delete failed');
+            }
           },
         },
-        { text: 'Tamam' },
-      ]);
-    } catch (error: any) {
-      Alert.alert('Hata', error.message || 'Kaydedilirken bir hata oluştu');
-    }
-  };
-
-  const loadMyStories = async () => {
-    try {
-      const response = await fetch(`${BACKEND_URL}/api/stories/list/${deviceId}`);
-      const data = await response.json();
-      setMyStories(data.stories || []);
-    } catch (error) {
-      console.error('Error loading stories:', error);
-    }
-  };
-
-  const handleDeleteStory = async (storyId: string) => {
-    Alert.alert('Sil', 'Bu hikayeyi silmek istediğinize emin misiniz?', [
-      { text: 'İptal', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await fetch(`${BACKEND_URL}/api/stories/${storyId}`, {
-              method: 'DELETE',
-            });
-            await loadMyStories();
-            setSelectedStory(null);
-          } catch (error) {
-            Alert.alert('Hata', 'Silinemedi');
-          }
-        },
-      },
-    ]);
+      ]
+    );
   };
 
   const renderHome = () => (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>AI Story Creator</Text>
-        <Text style={styles.headerSubtitle}>Hayal gücünüzü serbest bırakın</Text>
+        <Text style={styles.headerTitle}>🤣 AI Meme Generator</Text>
+        <Text style={styles.headerSubtitle}>
+          {language === 'tr' ? 'Viral meme\'ler oluşturun!' : 'Create viral memes!'}
+        </Text>
+      </View>
+
+      <View style={styles.languageToggle}>
+        <TouchableOpacity
+          style={[styles.langButton, language === 'tr' ? styles.langButtonActive : null]}
+          onPress={() => setLanguage('tr')}
+        >
+          <Text style={[styles.langText, language === 'tr' ? styles.langTextActive : null]}>🇹🇷 TR</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.langButton, language === 'en' ? styles.langButtonActive : null]}
+          onPress={() => setLanguage('en')}
+        >
+          <Text style={[styles.langText, language === 'en' ? styles.langTextActive : null]}>🇺🇸 EN</Text>
+        </TouchableOpacity>
       </View>
 
       {userStats && (
         <View style={styles.statsCard}>
           <Text style={styles.statsText}>
-            {userStats.is_premium ? '✨ Premium Üye' : `🎯 Kalan Hikaye: ${userStats.remaining_stories}`}
+            {userStats.is_premium
+              ? (language === 'tr' ? '✨ Premium Üye' : '✨ Premium Member')
+              : `🎯 ${language === 'tr' ? 'Kalan Meme' : 'Remaining Memes'}: ${userStats.remaining_memes}`}
           </Text>
         </View>
       )}
 
-      <TouchableOpacity
-        style={styles.createButton}
-        onPress={() => setActiveTab('create')}
-      >
-        <Text style={styles.createButtonText}>✍️ Yeni Hikaye Oluştur</Text>
-      </TouchableOpacity>
+      {/* AdMob Banner Placeholder */}
+      <View style={styles.adBanner}>
+        <Text style={styles.adText}>📢 AdMob Banner (320x50)</Text>
+      </View>
 
-      <Text style={styles.sectionTitle}>Kategoriler</Text>
-      <View style={styles.categoryGrid}>
-        {categories.map((cat) => (
-          <TouchableOpacity
-            key={cat.id}
-            style={styles.categoryCard}
-            onPress={() => {
-              setSelectedCategory(cat.id);
-              setActiveTab('create');
-            }}
-          >
-            <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
-            <Text style={styles.categoryName}>{cat.name}</Text>
-          </TouchableOpacity>
-        ))}
+      <View style={styles.memeTypeGrid}>
+        <TouchableOpacity
+          style={styles.memeTypeCard}
+          onPress={() => setActiveTab('template')}
+        >
+          <Text style={styles.memeTypeIcon}>🖼️</Text>
+          <Text style={styles.memeTypeName}>
+            {language === 'tr' ? 'Template Meme' : 'Template Meme'}
+          </Text>
+          <Text style={styles.memeTypeDesc}>
+            {language === 'tr' ? 'Popüler template + AI caption' : 'Popular template + AI caption'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.memeTypeCard}
+          onPress={() => setActiveTab('ai')}
+        >
+          <Text style={styles.memeTypeIcon}>🤖</Text>
+          <Text style={styles.memeTypeName}>
+            {language === 'tr' ? 'AI Meme' : 'AI Meme'}
+          </Text>
+          <Text style={styles.memeTypeDesc}>
+            {language === 'tr' ? 'Tamamen AI ile oluştur' : 'Fully AI generated'}
+          </Text>
+        </TouchableOpacity>
       </View>
     </ScrollView>
   );
 
-  const renderCreate = () => (
+  const renderTemplateScreen = () => (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.flex}
     >
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.sectionTitle}>Hikaye Oluştur</Text>
+        <Text style={styles.sectionTitle}>
+          {language === 'tr' ? 'Template Meme Oluştur' : 'Create Template Meme'}
+        </Text>
 
-        <Text style={styles.label}>Kategori Seçin</Text>
-        <View style={styles.categoryRow}>
-          {categories.map((cat) => (
+        <Text style={styles.label}>
+          {language === 'tr' ? 'Template Seç' : 'Choose Template'}
+        </Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.templateScroll}>
+          {templates.map((template) => (
             <TouchableOpacity
-              key={cat.id}
+              key={template.id}
               style={[
-                styles.categoryChip,
-                selectedCategory === cat.id ? styles.categoryChipSelected : null,
+                styles.templateCard,
+                selectedTemplate?.id === template.id ? styles.templateCardSelected : null,
               ]}
-              onPress={() => setSelectedCategory(cat.id)}
+              onPress={() => setSelectedTemplate(template)}
             >
-              <Text style={styles.categoryChipEmoji}>{cat.emoji}</Text>
-              <Text
-                style={[
-                  styles.categoryChipText,
-                  selectedCategory === cat.id ? styles.categoryChipTextSelected : null,
-                ]}
-              >
-                {cat.name}
-              </Text>
+              <Image source={{ uri: template.image_url }} style={styles.templateImage} />
+              <Text style={styles.templateName}>{template.name}</Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </ScrollView>
 
-        <Text style={styles.label}>Hikaye Konusu</Text>
+        <Text style={styles.label}>
+          {language === 'tr' ? 'Meme Konusu' : 'Meme Topic'}
+        </Text>
         <TextInput
           style={styles.input}
-          placeholder="Örn: Uzayda kaybolmuş bir astronot..."
+          placeholder={
+            language === 'tr'
+              ? 'Örn: Pazartesi sabahı iş'
+              : 'e.g: Monday morning at work'
+          }
           placeholderTextColor={COLORS.textSecondary}
-          value={prompt}
-          onChangeText={setPrompt}
+          value={topic}
+          onChangeText={setTopic}
           multiline
-          numberOfLines={4}
+          numberOfLines={3}
         />
 
         <TouchableOpacity
-          style={[styles.generateButton, loading && styles.buttonDisabled]}
-          onPress={handleGenerateStory}
+          style={[styles.generateButton, loading ? styles.buttonDisabled : null]}
+          onPress={handleGenerateCaption}
           disabled={loading}
         >
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.generateButtonText}>🪄 Hikaye Oluştur</Text>
+            <Text style={styles.generateButtonText}>
+              🎨 {language === 'tr' ? 'Meme Oluştur' : 'Generate Meme'}
+            </Text>
           )}
         </TouchableOpacity>
 
-        {generatedStory && (
+        {generatedMeme && memeImage && (
           <View style={styles.resultCard}>
-            <Text style={styles.storyTitle}>{generatedStory.title}</Text>
-            <Text style={styles.storyContent}>{generatedStory.story}</Text>
+            <Image source={{ uri: memeImage }} style={styles.memeResultImage} resizeMode="contain" />
+            <Text style={styles.memeCaption}>{generatedMeme.caption}</Text>
 
-            {loadingImage && (
-              <View style={styles.imageLoading}>
-                <ActivityIndicator size="large" color={COLORS.primary} />
-                <Text style={styles.imageLoadingText}>Görsel oluşturuluyor...</Text>
-              </View>
-            )}
-
-            {storyImage && (
-              <Image
-                source={{ uri: storyImage }}
-                style={styles.storyImage}
-                resizeMode="cover"
-              />
-            )}
-
-            {storyImage && (
-              <TouchableOpacity style={styles.saveButton} onPress={handleSaveStory}>
-                <Text style={styles.saveButtonText}>💾 Galeriye Kaydet</Text>
+            <View style={styles.actionButtons}>
+              <TouchableOpacity style={styles.saveButton} onPress={handleSaveMeme}>
+                <Text style={styles.saveButtonText}>💾 {language === 'tr' ? 'Kaydet' : 'Save'}</Text>
               </TouchableOpacity>
-            )}
+              <TouchableOpacity style={styles.shareButton} onPress={handleShareMeme}>
+                <Text style={styles.shareButtonText}>📤 {language === 'tr' ? 'Paylaş' : 'Share'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+
+  const renderAIScreen = () => (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={styles.flex}
+    >
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        <Text style={styles.sectionTitle}>
+          {language === 'tr' ? 'AI Meme Oluştur' : 'Create AI Meme'}
+        </Text>
+
+        <Text style={styles.infoText}>
+          {language === 'tr'
+            ? '🤖 AI hem görseli hem de caption\'ı oluşturacak (30-60 saniye sürebilir)'
+            : '🤖 AI will generate both image and caption (may take 30-60 seconds)'}
+        </Text>
+
+        <Text style={styles.label}>
+          {language === 'tr' ? 'Meme Konusu' : 'Meme Topic'}
+        </Text>
+        <TextInput
+          style={styles.input}
+          placeholder={
+            language === 'tr'
+              ? 'Örn: Programcılar bug bulduğunda'
+              : 'e.g: Programmers finding bugs'
+          }
+          placeholderTextColor={COLORS.textSecondary}
+          value={topic}
+          onChangeText={setTopic}
+          multiline
+          numberOfLines={4}
+        />
+
+        <TouchableOpacity
+          style={[styles.generateButton, loading ? styles.buttonDisabled : null]}
+          onPress={handleGenerateFullMeme}
+          disabled={loading}
+        >
+          {loading ? (
+            <View>
+              <ActivityIndicator color="#fff" />
+              <Text style={styles.loadingText}>
+                {language === 'tr' ? 'AI meme oluşturuyor...' : 'AI generating meme...'}
+              </Text>
+            </View>
+          ) : (
+            <Text style={styles.generateButtonText}>
+              🤖 {language === 'tr' ? 'AI Meme Oluştur' : 'Generate AI Meme'}
+            </Text>
+          )}
+        </TouchableOpacity>
+
+        {generatedMeme && memeImage && (
+          <View style={styles.resultCard}>
+            <Image source={{ uri: memeImage }} style={styles.memeResultImage} resizeMode="contain" />
+            <Text style={styles.memeCaption}>{generatedMeme.caption}</Text>
+
+            <View style={styles.actionButtons}>
+              <TouchableOpacity style={styles.saveButton} onPress={handleSaveMeme}>
+                <Text style={styles.saveButtonText}>💾 {language === 'tr' ? 'Kaydet' : 'Save'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.shareButton} onPress={handleShareMeme}>
+                <Text style={styles.shareButtonText}>📤 {language === 'tr' ? 'Paylaş' : 'Share'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         )}
       </ScrollView>
@@ -403,34 +544,42 @@ export default function App() {
 
   const renderGallery = () => (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.sectionTitle}>Hikaye Galerim</Text>
+      <Text style={styles.sectionTitle}>
+        {language === 'tr' ? 'Meme Galerim' : 'My Meme Gallery'}
+      </Text>
 
-      {myStories.length === 0 ? (
+      {/* AdMob Banner */}
+      <View style={styles.adBanner}>
+        <Text style={styles.adText}>📢 AdMob Banner (320x50)</Text>
+      </View>
+
+      {myMemes.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyStateText}>Henüz hikaye yok</Text>
-          <Text style={styles.emptyStateSubtext}>Hemen bir hikaye oluşturun!</Text>
+          <Text style={styles.emptyStateText}>
+            {language === 'tr' ? 'Henüz meme yok' : 'No memes yet'}
+          </Text>
+          <Text style={styles.emptyStateSubtext}>
+            {language === 'tr' ? 'Hemen bir meme oluşturun!' : 'Create a meme now!'}
+          </Text>
         </View>
       ) : (
         <View style={styles.galleryGrid}>
-          {myStories.map((story) => (
+          {myMemes.map((meme) => (
             <TouchableOpacity
-              key={story.id}
+              key={meme.id}
               style={styles.galleryCard}
-              onPress={() => setSelectedStory(story)}
+              onPress={() => setSelectedMeme(meme)}
             >
-              {story.image_base64 && (
+              {meme.image_base64 && (
                 <Image
-                  source={{ uri: story.image_base64 }}
+                  source={{ uri: meme.image_base64 }}
                   style={styles.galleryImage}
                   resizeMode="cover"
                 />
               )}
               <View style={styles.galleryCardContent}>
-                <Text style={styles.galleryCardTitle} numberOfLines={2}>
-                  {story.title}
-                </Text>
-                <Text style={styles.galleryCardDate}>
-                  {new Date(story.created_at).toLocaleDateString('tr-TR')}
+                <Text style={styles.galleryCardCaption} numberOfLines={2}>
+                  {meme.caption}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -438,28 +587,29 @@ export default function App() {
         </View>
       )}
 
-      <Modal visible={!!selectedStory} animationType="slide" onRequestClose={() => setSelectedStory(null)}>
+      <Modal visible={!!selectedMeme} animationType="slide" onRequestClose={() => setSelectedMeme(null)}>
         <SafeAreaView style={styles.modalContainer}>
           <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setSelectedStory(null)}>
-              <Text style={styles.modalCloseText}>✕ Kapat</Text>
+            <TouchableOpacity onPress={() => setSelectedMeme(null)}>
+              <Text style={styles.modalCloseText}>✕ {language === 'tr' ? 'Kapat' : 'Close'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => selectedStory && handleDeleteStory(selectedStory.id)}>
-              <Text style={styles.modalDeleteText}>🗑️ Sil</Text>
+            <TouchableOpacity
+              onPress={() => selectedMeme && handleDeleteMeme(selectedMeme.id)}
+            >
+              <Text style={styles.modalDeleteText}>🗑️ {language === 'tr' ? 'Sil' : 'Delete'}</Text>
             </TouchableOpacity>
           </View>
           <ScrollView contentContainerStyle={styles.modalContent}>
-            {selectedStory && (
+            {selectedMeme && (
               <>
-                <Text style={styles.modalTitle}>{selectedStory.title}</Text>
-                {selectedStory.image_base64 && (
+                {selectedMeme.image_base64 && (
                   <Image
-                    source={{ uri: selectedStory.image_base64 }}
+                    source={{ uri: selectedMeme.image_base64 }}
                     style={styles.modalImage}
-                    resizeMode="cover"
+                    resizeMode="contain"
                   />
                 )}
-                <Text style={styles.modalStoryContent}>{selectedStory.content}</Text>
+                <Text style={styles.modalCaption}>{selectedMeme.caption}</Text>
               </>
             )}
           </ScrollView>
@@ -470,33 +620,53 @@ export default function App() {
 
   const renderPremium = () => (
     <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
-      <Text style={styles.sectionTitle}>Premium</Text>
+      <Text style={styles.sectionTitle}>
+        {language === 'tr' ? 'Premium' : 'Premium'}
+      </Text>
 
       <View style={styles.premiumCard}>
-        <Text style={styles.premiumTitle}>✨ Premium Özellikleri</Text>
+        <Text style={styles.premiumTitle}>✨ {language === 'tr' ? 'Premium Özellikler' : 'Premium Features'}</Text>
         <View style={styles.premiumFeature}>
-          <Text style={styles.premiumFeatureText}>• Sınırsız hikaye oluşturma</Text>
+          <Text style={styles.premiumFeatureText}>
+            • {language === 'tr' ? 'Sınırsız meme oluşturma' : 'Unlimited meme generation'}
+          </Text>
         </View>
         <View style={styles.premiumFeature}>
-          <Text style={styles.premiumFeatureText}>• Reklamsız deneyim</Text>
+          <Text style={styles.premiumFeatureText}>
+            • {language === 'tr' ? 'Reklamsız deneyim' : 'Ad-free experience'}
+          </Text>
         </View>
         <View style={styles.premiumFeature}>
-          <Text style={styles.premiumFeatureText}>• Özel AI modelleri</Text>
+          <Text style={styles.premiumFeatureText}>
+            • {language === 'tr' ? 'Watermark kaldırma' : 'Remove watermark'}
+          </Text>
         </View>
         <View style={styles.premiumFeature}>
-          <Text style={styles.premiumFeatureText}>• Öncelikli destek</Text>
+          <Text style={styles.premiumFeatureText}>
+            • {language === 'tr' ? 'Özel AI modelleri' : 'Special AI models'}
+          </Text>
         </View>
 
         <TouchableOpacity
           style={styles.premiumButton}
-          onPress={() => Alert.alert('Premium', 'Uygulama içi satın alma yakında eklenecek!')}
+          onPress={() =>
+            Alert.alert(
+              'Premium',
+              language === 'tr'
+                ? 'Uygulama içi satın alma yakında eklenecek!'
+                : 'In-app purchase coming soon!'
+            )
+          }
         >
-          <Text style={styles.premiumButtonText}>🚀 Premium'a Geç</Text>
+          <Text style={styles.premiumButtonText}>
+            🚀 {language === 'tr' ? 'Premium\'a Geç' : 'Go Premium'}
+          </Text>
         </TouchableOpacity>
       </View>
 
-      <View style={styles.adPlaceholder}>
-        <Text style={styles.adText}>📢 Reklam Alanı (AdMob yakında)</Text>
+      {/* AdMob Banner */}
+      <View style={styles.adBanner}>
+        <Text style={styles.adText}>📢 AdMob Banner (320x50)</Text>
       </View>
     </ScrollView>
   );
@@ -505,41 +675,61 @@ export default function App() {
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.mainContainer}>
         {activeTab === 'home' && renderHome()}
-        {activeTab === 'create' && renderCreate()}
+        {activeTab === 'template' && renderTemplateScreen()}
+        {activeTab === 'ai' && renderAIScreen()}
         {activeTab === 'gallery' && renderGallery()}
         {activeTab === 'premium' && renderPremium()}
 
+        {/* Interstitial Ad Placeholder */}
+        {showAdPlaceholder && (
+          <Modal visible={showAdPlaceholder} transparent animationType="fade">
+            <View style={styles.interstitialAd}>
+              <Text style={styles.interstitialAdText}>📢 AdMob Interstitial Ad</Text>
+              <Text style={styles.interstitialAdSubtext}>Reklam yükleniyor...</Text>
+              <TouchableOpacity
+                style={styles.interstitialClose}
+                onPress={() => setShowAdPlaceholder(false)}
+              >
+                <Text style={styles.interstitialCloseText}>✕ Kapat</Text>
+              </TouchableOpacity>
+            </View>
+          </Modal>
+        )}
+
         <View style={styles.tabBar}>
-          <TouchableOpacity
-            style={styles.tabItem}
-            onPress={() => setActiveTab('home')}
-          >
-            <Text style={[styles.tabIcon, activeTab === 'home' && styles.tabIconActive]}>🏠</Text>
-            <Text style={[styles.tabLabel, activeTab === 'home' && styles.tabLabelActive]}>Ana Sayfa</Text>
+          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('home')}>
+            <Text style={[styles.tabIcon, activeTab === 'home' ? styles.tabIconActive : null]}>🏠</Text>
+            <Text style={[styles.tabLabel, activeTab === 'home' ? styles.tabLabelActive : null]}>
+              {language === 'tr' ? 'Ana Sayfa' : 'Home'}
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.tabItem}
-            onPress={() => setActiveTab('create')}
-          >
-            <Text style={[styles.tabIcon, activeTab === 'create' && styles.tabIconActive]}>✍️</Text>
-            <Text style={[styles.tabLabel, activeTab === 'create' && styles.tabLabelActive]}>Oluştur</Text>
+          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('template')}>
+            <Text style={[styles.tabIcon, activeTab === 'template' ? styles.tabIconActive : null]}>🖼️</Text>
+            <Text style={[styles.tabLabel, activeTab === 'template' ? styles.tabLabelActive : null]}>
+              {language === 'tr' ? 'Template' : 'Template'}
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.tabItem}
-            onPress={() => setActiveTab('gallery')}
-          >
-            <Text style={[styles.tabIcon, activeTab === 'gallery' && styles.tabIconActive]}>📚</Text>
-            <Text style={[styles.tabLabel, activeTab === 'gallery' && styles.tabLabelActive]}>Galerim</Text>
+          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('ai')}>
+            <Text style={[styles.tabIcon, activeTab === 'ai' ? styles.tabIconActive : null]}>🤖</Text>
+            <Text style={[styles.tabLabel, activeTab === 'ai' ? styles.tabLabelActive : null]}>
+              AI Meme
+            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.tabItem}
-            onPress={() => setActiveTab('premium')}
-          >
-            <Text style={[styles.tabIcon, activeTab === 'premium' && styles.tabIconActive]}>✨</Text>
-            <Text style={[styles.tabLabel, activeTab === 'premium' && styles.tabLabelActive]}>Premium</Text>
+          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('gallery')}>
+            <Text style={[styles.tabIcon, activeTab === 'gallery' ? styles.tabIconActive : null]}>🖼️</Text>
+            <Text style={[styles.tabLabel, activeTab === 'gallery' ? styles.tabLabelActive : null]}>
+              {language === 'tr' ? 'Galeri' : 'Gallery'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.tabItem} onPress={() => setActiveTab('premium')}>
+            <Text style={[styles.tabIcon, activeTab === 'premium' ? styles.tabIconActive : null]}>✨</Text>
+            <Text style={[styles.tabLabel, activeTab === 'premium' ? styles.tabLabelActive : null]}>
+              Premium
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -579,31 +769,87 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.textSecondary,
   },
+  languageToggle: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 24,
+  },
+  langButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    backgroundColor: COLORS.cardBg,
+    marginHorizontal: 8,
+    borderRadius: 20,
+  },
+  langButtonActive: {
+    backgroundColor: COLORS.primary,
+  },
+  langText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+  },
+  langTextActive: {
+    color: '#fff',
+    fontWeight: 'bold',
+  },
   statsCard: {
     marginHorizontal: 24,
     padding: 16,
     backgroundColor: COLORS.primary,
     borderRadius: 12,
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 16,
   },
   statsText: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#fff',
   },
-  createButton: {
+  adBanner: {
     marginHorizontal: 24,
-    backgroundColor: COLORS.primary,
     padding: 20,
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderStyle: 'dashed',
+  },
+  adText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  memeTypeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 16,
+  },
+  memeTypeCard: {
+    width: (width - 64) / 2,
+    margin: 8,
+    padding: 20,
+    backgroundColor: COLORS.cardBg,
     borderRadius: 16,
     alignItems: 'center',
-    marginBottom: 32,
+    minHeight: 150,
+    justifyContent: 'center',
   },
-  createButtonText: {
-    fontSize: 18,
+  memeTypeIcon: {
+    fontSize: 48,
+    marginBottom: 12,
+  },
+  memeTypeName: {
+    fontSize: 16,
     fontWeight: 'bold',
-    color: '#fff',
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  memeTypeDesc: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   sectionTitle: {
     fontSize: 24,
@@ -611,31 +857,7 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginHorizontal: 24,
     marginBottom: 16,
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 16,
-  },
-  categoryCard: {
-    width: (width - 64) / 2,
-    margin: 8,
-    padding: 20,
-    backgroundColor: COLORS.cardBg,
-    borderRadius: 16,
-    alignItems: 'center',
-    minHeight: 120,
-    justifyContent: 'center',
-  },
-  categoryEmoji: {
-    fontSize: 48,
-    marginBottom: 12,
-  },
-  categoryName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: COLORS.text,
-    textAlign: 'center',
+    marginTop: 16,
   },
   label: {
     fontSize: 16,
@@ -645,35 +867,32 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     marginTop: 8,
   },
-  categoryRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 16,
+  templateScroll: {
     marginBottom: 16,
-  },
-  categoryChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+  },
+  templateCard: {
+    width: 120,
+    marginHorizontal: 8,
     backgroundColor: COLORS.cardBg,
-    borderRadius: 20,
-    margin: 4,
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
-  categoryChipSelected: {
-    backgroundColor: COLORS.primary,
+  templateCardSelected: {
+    borderColor: COLORS.primary,
   },
-  categoryChipEmoji: {
-    fontSize: 20,
-    marginRight: 6,
+  templateImage: {
+    width: 104,
+    height: 104,
+    borderRadius: 8,
   },
-  categoryChipText: {
-    fontSize: 14,
+  templateName: {
+    fontSize: 11,
     color: COLORS.text,
-  },
-  categoryChipTextSelected: {
-    color: '#fff',
-    fontWeight: 'bold',
+    marginTop: 6,
+    textAlign: 'center',
   },
   input: {
     marginHorizontal: 24,
@@ -682,13 +901,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     color: COLORS.text,
     fontSize: 16,
-    minHeight: 120,
+    minHeight: 100,
     textAlignVertical: 'top',
     marginBottom: 24,
   },
   generateButton: {
     marginHorizontal: 24,
-    backgroundColor: COLORS.secondary,
+    backgroundColor: COLORS.primary,
     padding: 18,
     borderRadius: 12,
     alignItems: 'center',
@@ -701,6 +920,19 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#fff',
   },
+  loadingText: {
+    marginTop: 8,
+    fontSize: 14,
+    color: '#fff',
+    textAlign: 'center',
+  },
+  infoText: {
+    marginHorizontal: 24,
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
   resultCard: {
     marginHorizontal: 24,
     marginTop: 24,
@@ -708,39 +940,46 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cardBg,
     borderRadius: 16,
   },
-  storyTitle: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 16,
-  },
-  storyContent: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: COLORS.textSecondary,
-    marginBottom: 16,
-  },
-  imageLoading: {
-    alignItems: 'center',
-    padding: 32,
-  },
-  imageLoadingText: {
-    marginTop: 12,
-    color: COLORS.textSecondary,
-  },
-  storyImage: {
+  memeResultImage: {
     width: '100%',
-    height: 250,
+    height: 300,
     borderRadius: 12,
     marginBottom: 16,
   },
+  memeCaption: {
+    fontSize: 16,
+    lineHeight: 24,
+    color: COLORS.text,
+    marginBottom: 16,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  actionButtons: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
   saveButton: {
+    flex: 1,
     backgroundColor: COLORS.success,
     padding: 16,
     borderRadius: 12,
     alignItems: 'center',
+    marginRight: 8,
   },
   saveButtonText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#fff',
+  },
+  shareButton: {
+    flex: 1,
+    backgroundColor: COLORS.secondary,
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  shareButtonText: {
     fontSize: 16,
     fontWeight: 'bold',
     color: '#fff',
@@ -764,15 +1003,9 @@ const styles = StyleSheet.create({
   galleryCardContent: {
     padding: 12,
   },
-  galleryCardTitle: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 4,
-  },
-  galleryCardDate: {
+  galleryCardCaption: {
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: COLORS.text,
   },
   emptyState: {
     alignItems: 'center',
@@ -812,22 +1045,17 @@ const styles = StyleSheet.create({
   modalContent: {
     padding: 24,
   },
-  modalTitle: {
-    fontSize: 26,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    marginBottom: 20,
-  },
   modalImage: {
     width: '100%',
-    height: 300,
+    height: 400,
     borderRadius: 16,
     marginBottom: 20,
   },
-  modalStoryContent: {
-    fontSize: 16,
-    lineHeight: 26,
-    color: COLORS.textSecondary,
+  modalCaption: {
+    fontSize: 18,
+    lineHeight: 28,
+    color: COLORS.text,
+    textAlign: 'center',
   },
   premiumCard: {
     marginHorizontal: 24,
@@ -861,16 +1089,32 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#fff',
   },
-  adPlaceholder: {
-    marginHorizontal: 24,
-    padding: 40,
-    backgroundColor: COLORS.cardBg,
-    borderRadius: 12,
+  interstitialAd: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  adText: {
-    fontSize: 14,
+  interstitialAdText: {
+    fontSize: 24,
+    color: '#fff',
+    marginBottom: 16,
+  },
+  interstitialAdSubtext: {
+    fontSize: 16,
     color: COLORS.textSecondary,
+    marginBottom: 32,
+  },
+  interstitialClose: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  interstitialCloseText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: 'bold',
   },
   tabBar: {
     position: 'absolute',
@@ -898,7 +1142,7 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: 10,
     color: COLORS.textSecondary,
   },
   tabLabelActive: {
