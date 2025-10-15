@@ -64,6 +64,8 @@ export default function App() {
   const [userStats, setUserStats] = useState<any>(null);
   const [showAdPlaceholder, setShowAdPlaceholder] = useState<boolean>(false);
   const [memeCount, setMemeCount] = useState<number>(0);
+  const [showLogin, setShowLogin] = useState<boolean>(true);
+  const [isGuest, setIsGuest] = useState<boolean>(false);
 
   useEffect(() => {
     initializeApp();
