@@ -89,6 +89,13 @@ export default function App() {
       }
       setUserIdentifier(id);
       await loadTemplates();
+      
+      // Check if already logged in as guest
+      const guestMode = await AsyncStorage.getItem('guest_mode');
+      if (guestMode === 'true') {
+        setIsGuest(true);
+        setShowLogin(false);
+      }
     } catch (error) {
       console.error('Init error:', error);
     }
