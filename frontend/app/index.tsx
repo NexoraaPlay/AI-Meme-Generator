@@ -94,18 +94,21 @@ export default function App() {
     try {
       const response = await fetch(`${BACKEND_URL}/api/categories`);
       const data = await response.json();
+      console.log('Categories loaded:', data.categories);
       setCategories(data.categories);
     } catch (error) {
       console.error('Error loading categories:', error);
       // Fallback kategoriler
-      setCategories([
+      const fallbackCategories = [
         { id: 'adventure', name: 'Macera', emoji: '🗺️' },
         { id: 'romance', name: 'Romantik', emoji: '💕' },
         { id: 'scifi', name: 'Bilim Kurgu', emoji: '🚀' },
         { id: 'horror', name: 'Korku', emoji: '👻' },
         { id: 'fantasy', name: 'Fantastik', emoji: '🧙' },
         { id: 'mystery', name: 'Gizem', emoji: '🔍' },
-      ]);
+      ];
+      console.log('Using fallback categories:', fallbackCategories);
+      setCategories(fallbackCategories);
     }
   };
 
