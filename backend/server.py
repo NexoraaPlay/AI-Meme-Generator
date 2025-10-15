@@ -122,10 +122,10 @@ async def generate_caption(request: GenerateCaptionRequest):
                 last_reset = last_reset.replace(tzinfo=timezone.utc)
             if datetime.now(timezone.utc) - last_reset > timedelta(days=1):
                 await users_collection.update_one(
-                {"_id": user["_id"]},
-                {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
-            )
-            user["daily_count"] = 0
+                    {"_id": user["_id"]},
+                    {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
+                )
+                user["daily_count"] = 0
         
         # Check limits (5 for free users)
         if not user.get("is_premium", False) and user.get("daily_count", 0) >= 5:
