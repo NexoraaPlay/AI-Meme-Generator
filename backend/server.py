@@ -109,7 +109,12 @@ async def generate_caption(request: GenerateCaptionRequest):
             await users_collection.insert_one(user)
         
         # Reset daily count if needed
-        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
+        last_reset = user.get("last_reset")
+        if last_reset:
+            # Ensure last_reset is timezone-aware
+            if last_reset.tzinfo is None:
+                last_reset = last_reset.replace(tzinfo=timezone.utc)
+            if datetime.now(timezone.utc) - last_reset > timedelta(days=1):
             await users_collection.update_one(
                 {"_id": user["_id"]},
                 {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
