@@ -190,7 +190,8 @@ async def generate_full_meme(request: GenerateFullMemeRequest):
             await users_collection.insert_one(user)
         
         # Reset if needed
-        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
+        last_reset_2 = ensure_timezone_aware(user.get("last_reset"))
+        if last_reset_2 and datetime.now(timezone.utc) - last_reset_2 > timedelta(days=1):
             await users_collection.update_one(
                 {"_id": user["_id"]},
                 {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
@@ -353,7 +354,8 @@ async def get_user_stats(user_identifier: str):
             }
         
         # Reset if needed
-        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
+        last_reset_2 = ensure_timezone_aware(user.get("last_reset"))
+        if last_reset_2 and datetime.now(timezone.utc) - last_reset_2 > timedelta(days=1):
             await users_collection.update_one(
                 {"_id": user["_id"]},
                 {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
