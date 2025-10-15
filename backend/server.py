@@ -28,80 +28,91 @@ app.add_middleware(
 # MongoDB setup
 MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017")
 client = AsyncIOMotorClient(MONGO_URL)
-db = client.story_app
+db = client.meme_app
 
 # Collections
-stories_collection = db.stories
+memes_collection = db.memes
 users_collection = db.users
 sessions_collection = db.sessions
+templates_collection = db.templates
 
 # Get Emergent LLM Key
 EMERGENT_LLM_KEY = os.getenv("EMERGENT_LLM_KEY", "")
 
 # Pydantic models
-class GenerateStoryRequest(BaseModel):
-    category: str
-    prompt: str
-    device_id: str
+class GenerateCaptionRequest(BaseModel):
+    topic: str
+    language: str  # 'tr' or 'en'
+    user_identifier: str  # email or device_id
+    template_id: Optional[str] = None
 
-class GenerateImageRequest(BaseModel):
-    story_text: str
-    device_id: str
+class GenerateFullMemeRequest(BaseModel):
+    topic: str
+    language: str
+    user_identifier: str
 
-class SaveStoryRequest(BaseModel):
-    device_id: str
-    title: str
-    content: str
+class SaveMemeRequest(BaseModel):
+    user_identifier: str
+    caption: str
     image_base64: str
-    category: str
+    meme_type: str  # 'template' or 'ai_full'
+    language: str
+    template_id: Optional[str] = None
 
-class StoryResponse(BaseModel):
-    id: str
-    title: str
-    content: str
-    image_base64: str
-    category: str
-    created_at: str
-
-# Categories
-CATEGORIES = [
-    {"id": "adventure", "name": "Macera", "emoji": "🗺️"},
-    {"id": "romance", "name": "Romantik", "emoji": "💕"},
-    {"id": "scifi", "name": "Bilim Kurgu", "emoji": "🚀"},
-    {"id": "horror", "name": "Korku", "emoji": "👻"},
-    {"id": "fantasy", "name": "Fantastik", "emoji": "🧙"},
-    {"id": "mystery", "name": "Gizem", "emoji": "🔍"},
+# Popular meme templates
+MEME_TEMPLATES = [
+    {"id": "drake", "name": "Drake Hotline Bling", "image_url": "https://i.imgflip.com/30b1gx.jpg"},
+    {"id": "distracted", "name": "Distracted Boyfriend", "image_url": "https://i.imgflip.com/1ur9b0.jpg"},
+    {"id": "change_mind", "name": "Change My Mind", "image_url": "https://i.imgflip.com/24y43o.jpg"},
+    {"id": "two_buttons", "name": "Two Buttons", "image_url": "https://i.imgflip.com/1g8my4.jpg"},
+    {"id": "running_away", "name": "Running Away Balloon", "image_url": "https://i.imgflip.com/261o3j.jpg"},
+    {"id": "success_kid", "name": "Success Kid", "image_url": "https://i.imgflip.com/1bhk.jpg"},
+    {"id": "uno_reverse", "name": "UNO Draw 25", "image_url": "https://i.imgflip.com/3lmzyx.jpg"},
+    {"id": "waiting", "name": "Waiting Skeleton", "image_url": "https://i.imgflip.com/2fm6x.jpg"},
 ]
+
+@app.on_event("startup")
+async def startup_db():
+    """Initialize templates in database"""
+    existing = await templates_collection.count_documents({})
+    if existing == 0:
+        await templates_collection.insert_many(MEME_TEMPLATES)
 
 @app.get("/")
 async def root():
-    return {"message": "AI Story Creator API"}
+    return {"message": "AI Meme Generator API", "version": "1.0"}
 
-@app.get("/api/categories")
-async def get_categories():
-    return {"categories": CATEGORIES}
+@app.get("/api/templates")
+async def get_templates():
+    """Get all meme templates"""
+    templates = await templates_collection.find({}, {"_id": 0}).to_list(length=100)
+    return {"templates": templates}
 
-@app.post("/api/stories/generate")
-async def generate_story(request: GenerateStoryRequest):
+@app.post("/api/memes/generate-caption")
+async def generate_caption(request: GenerateCaptionRequest):
+    """Generate AI caption for meme"""
     try:
         # Check user limits
-        user = await users_collection.find_one({"device_id": request.device_id})
+        user = await users_collection.find_one({"$or": [
+            {"email": request.user_identifier},
+            {"device_id": request.user_identifier}
+        ]})
         
         if not user:
-            # Create new user
+            # Create guest user
             user = {
-                "device_id": request.device_id,
+                "device_id": request.user_identifier,
                 "daily_count": 0,
                 "is_premium": False,
-                "last_reset": datetime.utcnow()
+                "last_reset": datetime.now(timezone.utc)
             }
             await users_collection.insert_one(user)
         
         # Reset daily count if needed
-        if user.get("last_reset") and datetime.utcnow() - user["last_reset"] > timedelta(days=1):
+        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
             await users_collection.update_one(
-                {"device_id": request.device_id},
-                {"$set": {"daily_count": 0, "last_reset": datetime.utcnow()}}
+                {"_id": user["_id"]},
+                {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
             )
             user["daily_count"] = 0
         
@@ -109,72 +120,118 @@ async def generate_story(request: GenerateStoryRequest):
         if not user.get("is_premium", False) and user.get("daily_count", 0) >= 5:
             raise HTTPException(
                 status_code=429,
-                detail="Günlük limit aşıldı! Premium üyelik ile sınırsız hikaye oluşturun."
+                detail="Günlük limit aşıldı! Premium üyelik ile sınırsız meme oluşturun." if request.language == "tr" 
+                else "Daily limit reached! Get Premium for unlimited memes."
             )
         
-        # Generate story using AI
-        category_name = next((cat["name"] for cat in CATEGORIES if cat["id"] == request.category), "Genel")
-        
-        system_message = f"Sen yaratıcı bir hikaye yazarısın. {category_name} kategorisinde etkileyici, orijinal ve ilgi çekici hikayeler yazıyorsun. Hikayen maksimum 300 kelime olmalı."
+        # Generate caption
+        system_message = (
+            "Sen viral meme caption'ları yazan bir AI'sın. Komik, kısa ve çarpıcı meme yazıları oluşturuyorsun. "
+            "Maksimum 50 kelime."
+        ) if request.language == "tr" else (
+            "You are an AI that creates viral meme captions. You write funny, short, and punchy meme text. "
+            "Maximum 50 words."
+        )
         
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
-            session_id=f"story_{request.device_id}_{datetime.utcnow().timestamp()}",
+            session_id=f"meme_{request.user_identifier}_{datetime.now(timezone.utc).timestamp()}",
             system_message=system_message
         ).with_model("openai", "gpt-4o-mini")
         
         user_message = UserMessage(
-            text=f"Konu: {request.prompt}\n\nBu konuda {category_name} kategorisinde 250-300 kelimelik etkileyici bir hikaye yaz. Hikayen başlangıç, gelişme ve sonuç içermeli."
+            text=f"Konu: {request.topic}\n\nBu konu hakkında komik bir meme caption'ı yaz." if request.language == "tr"
+            else f"Topic: {request.topic}\n\nWrite a funny meme caption about this topic."
         )
         
-        story_text = await chat.send_message(user_message)
-        
-        # Generate a title
-        title_chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"title_{request.device_id}_{datetime.utcnow().timestamp()}",
-            system_message="Sen hikaye başlıkları oluşturan bir yapay zekasın. Kısa, etkileyici ve ilgi çekici başlıklar üretiyorsun."
-        ).with_model("openai", "gpt-4o-mini")
-        
-        title_message = UserMessage(
-            text=f"Bu hikaye için kısa (max 5 kelime) ve etkileyici bir başlık oluştur:\n\n{story_text[:200]}..."
-        )
-        
-        title = await title_chat.send_message(title_message)
+        caption = await chat.send_message(user_message)
         
         # Update user count
         await users_collection.update_one(
-            {"device_id": request.device_id},
+            {"_id": user["_id"]},
             {"$inc": {"daily_count": 1}}
         )
         
         return {
             "success": True,
-            "title": title.strip(),
-            "story": story_text.strip(),
-            "remaining_stories": 4 - user.get("daily_count", 0) if not user.get("is_premium", False) else -1
+            "caption": caption.strip(),
+            "remaining_memes": 4 - user.get("daily_count", 0) if not user.get("is_premium", False) else -1
         }
     
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Hikaye oluşturulurken hata: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Caption generation error: {str(e)}")
 
-@app.post("/api/stories/generate-image")
-async def generate_image(request: GenerateImageRequest):
+@app.post("/api/memes/generate-full")
+async def generate_full_meme(request: GenerateFullMemeRequest):
+    """Generate full AI meme (image + caption)"""
     try:
-        # Generate image prompt from story
-        chat = LlmChat(
-            api_key=EMERGENT_LLM_KEY,
-            session_id=f"image_prompt_{request.device_id}_{datetime.utcnow().timestamp()}",
-            system_message="Sen hikayelerden görsel tasarım promptları oluşturan bir yapay zekasın. Kısa, açıklayıcı ve görsel olarak zengin promptlar üretiyorsun."
-        ).with_model("openai", "gpt-4o-mini")
+        # Check user limits
+        user = await users_collection.find_one({"$or": [
+            {"email": request.user_identifier},
+            {"device_id": request.user_identifier}
+        ]})
         
-        prompt_message = UserMessage(
-            text=f"Bu hikaye için DALL-E'ye vereceğim İNGİLİZCE bir görsel prompt oluştur (max 50 kelime). Hikayenin ana sahnesini ve ruh halini yansıtsın:\n\n{request.story_text[:300]}..."
+        if not user:
+            user = {
+                "device_id": request.user_identifier,
+                "daily_count": 0,
+                "is_premium": False,
+                "last_reset": datetime.now(timezone.utc)
+            }
+            await users_collection.insert_one(user)
+        
+        # Reset if needed
+        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
+            await users_collection.update_one(
+                {"_id": user["_id"]},
+                {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
+            )
+            user["daily_count"] = 0
+        
+        # Check limits
+        if not user.get("is_premium", False) and user.get("daily_count", 0) >= 5:
+            raise HTTPException(
+                status_code=429,
+                detail="Günlük limit aşıldı!" if request.language == "tr" else "Daily limit reached!"
+            )
+        
+        # Generate caption first
+        caption_system = (
+            "Sen viral meme caption'ları yazan bir AI'sın. Komik, kısa ve internet kültürüne uygun yazılar oluşturuyorsun."
+        ) if request.language == "tr" else (
+            "You are an AI that creates viral meme captions. You write funny, short text that fits internet culture."
         )
         
-        image_prompt = await chat.send_message(prompt_message)
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"meme_full_{request.user_identifier}_{datetime.now(timezone.utc).timestamp()}",
+            system_message=caption_system
+        ).with_model("openai", "gpt-4o-mini")
+        
+        caption_message = UserMessage(
+            text=f"Konu: {request.topic}\n\nBu konu hakkında komik bir meme caption'ı yaz (maksimum 40 kelime)."
+            if request.language == "tr" else 
+            f"Topic: {request.topic}\n\nWrite a funny meme caption about this (max 40 words)."
+        )
+        
+        caption = await chat.send_message(caption_message)
+        
+        # Generate image prompt
+        image_prompt_chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"meme_img_{request.user_identifier}_{datetime.now(timezone.utc).timestamp()}",
+            system_message="You create DALL-E image prompts for meme images. Keep it simple, visual, and funny."
+        ).with_model("openai", "gpt-4o-mini")
+        
+        img_prompt_msg = UserMessage(
+            text=f"Create a SHORT DALL-E prompt (max 30 words) for a meme image about: {request.topic}\n"
+                 f"Caption will be: {caption.strip()}\n"
+                 f"Make it simple, funny, and meme-style visual."
+        )
+        
+        image_prompt = await image_prompt_chat.send_message(img_prompt_msg)
         
         # Generate image
         image_gen = OpenAIImageGeneration(api_key=EMERGENT_LLM_KEY)
@@ -184,99 +241,115 @@ async def generate_image(request: GenerateImageRequest):
             number_of_images=1
         )
         
-        if images and len(images) > 0:
-            image_base64 = base64.b64encode(images[0]).decode('utf-8')
-            return {
-                "success": True,
-                "image_base64": f"data:image/png;base64,{image_base64}",
-                "prompt_used": image_prompt.strip()
-            }
-        else:
-            raise HTTPException(status_code=500, detail="Görsel oluşturulamadı")
-    
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Görsel oluşturulurken hata: {str(e)}")
-
-@app.post("/api/stories/save")
-async def save_story(request: SaveStoryRequest):
-    try:
-        story = {
-            "device_id": request.device_id,
-            "title": request.title,
-            "content": request.content,
-            "image_base64": request.image_base64,
-            "category": request.category,
-            "created_at": datetime.utcnow()
-        }
+        if not images or len(images) == 0:
+            raise HTTPException(status_code=500, detail="Image generation failed")
         
-        result = await stories_collection.insert_one(story)
+        image_base64 = base64.b64encode(images[0]).decode('utf-8')
+        
+        # Update count
+        await users_collection.update_one(
+            {"_id": user["_id"]},
+            {"$inc": {"daily_count": 1}}
+        )
         
         return {
             "success": True,
-            "story_id": str(result.inserted_id),
-            "message": "Hikaye kaydedildi!"
+            "caption": caption.strip(),
+            "image_base64": f"data:image/png;base64,{image_base64}",
+            "remaining_memes": 4 - user.get("daily_count", 0) if not user.get("is_premium", False) else -1
         }
-    
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Hikaye kaydedilirken hata: {str(e)}")
-
-@app.get("/api/stories/list/{device_id}")
-async def list_stories(device_id: str):
-    try:
-        stories = await stories_collection.find(
-            {"device_id": device_id}
-        ).sort("created_at", -1).to_list(length=100)
-        
-        story_list = []
-        for story in stories:
-            story_list.append({
-                "id": str(story["_id"]),
-                "title": story["title"],
-                "content": story["content"],
-                "image_base64": story["image_base64"],
-                "category": story["category"],
-                "created_at": story["created_at"].isoformat()
-            })
-        
-        return {"stories": story_list}
-    
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Hikayeler alınırken hata: {str(e)}")
-
-@app.delete("/api/stories/{story_id}")
-async def delete_story(story_id: str):
-    try:
-        result = await stories_collection.delete_one({"_id": ObjectId(story_id)})
-        
-        if result.deleted_count == 0:
-            raise HTTPException(status_code=404, detail="Hikaye bulunamadı")
-        
-        return {"success": True, "message": "Hikaye silindi"}
     
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Hikaye silinirken hata: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Meme generation error: {str(e)}")
 
-@app.get("/api/user/stats/{device_id}")
-async def get_user_stats(device_id: str):
+@app.post("/api/memes/save")
+async def save_meme(request: SaveMemeRequest):
+    """Save meme to gallery"""
     try:
-        user = await users_collection.find_one({"device_id": device_id})
+        meme = {
+            "user_identifier": request.user_identifier,
+            "caption": request.caption,
+            "image_base64": request.image_base64,
+            "meme_type": request.meme_type,
+            "language": request.language,
+            "template_id": request.template_id,
+            "created_at": datetime.now(timezone.utc)
+        }
+        
+        result = await memes_collection.insert_one(meme)
+        
+        return {
+            "success": True,
+            "meme_id": str(result.inserted_id),
+            "message": "Meme kaydedildi!" if request.language == "tr" else "Meme saved!"
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Save error: {str(e)}")
+
+@app.get("/api/memes/list/{user_identifier}")
+async def list_memes(user_identifier: str):
+    """List user's memes"""
+    try:
+        memes = await memes_collection.find(
+            {"user_identifier": user_identifier}
+        ).sort("created_at", -1).to_list(length=100)
+        
+        meme_list = []
+        for meme in memes:
+            meme_list.append({
+                "id": str(meme["_id"]),
+                "caption": meme["caption"],
+                "image_base64": meme["image_base64"],
+                "meme_type": meme["meme_type"],
+                "language": meme["language"],
+                "created_at": meme["created_at"].isoformat()
+            })
+        
+        return {"memes": meme_list}
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"List error: {str(e)}")
+
+@app.delete("/api/memes/{meme_id}")
+async def delete_meme(meme_id: str):
+    """Delete a meme"""
+    try:
+        result = await memes_collection.delete_one({"_id": ObjectId(meme_id)})
+        
+        if result.deleted_count == 0:
+            raise HTTPException(status_code=404, detail="Meme not found")
+        
+        return {"success": True, "message": "Meme deleted"}
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Delete error: {str(e)}")
+
+@app.get("/api/user/stats/{user_identifier}")
+async def get_user_stats(user_identifier: str):
+    """Get user statistics"""
+    try:
+        user = await users_collection.find_one({"$or": [
+            {"email": user_identifier},
+            {"device_id": user_identifier}
+        ]})
         
         if not user:
             return {
                 "daily_count": 0,
                 "is_premium": False,
-                "remaining_stories": 5
+                "remaining_memes": 5
             }
         
         # Reset if needed
-        if user.get("last_reset") and datetime.utcnow() - user["last_reset"] > timedelta(days=1):
+        if user.get("last_reset") and datetime.now(timezone.utc) - user["last_reset"] > timedelta(days=1):
             await users_collection.update_one(
-                {"device_id": device_id},
-                {"$set": {"daily_count": 0, "last_reset": datetime.utcnow()}}
+                {"_id": user["_id"]},
+                {"$set": {"daily_count": 0, "last_reset": datetime.now(timezone.utc)}}
             )
             user["daily_count"] = 0
         
@@ -285,22 +358,21 @@ async def get_user_stats(device_id: str):
         return {
             "daily_count": user.get("daily_count", 0),
             "is_premium": user.get("is_premium", False),
-            "remaining_stories": remaining
+            "remaining_memes": remaining
         }
     
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Kullanıcı bilgileri alınırken hata: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Stats error: {str(e)}")
 
 # ============= GOOGLE AUTH ENDPOINTS =============
 
 @app.post("/api/auth/process-session")
 async def process_session(request: Request, response: Response, x_session_id: str = Header(None)):
-    """Process Emergent Auth session_id and create user session"""
+    """Process Emergent Auth session_id"""
     try:
         if not x_session_id:
             raise HTTPException(status_code=400, detail="Session ID required")
         
-        # Call Emergent Auth to get user data
         async with httpx.AsyncClient() as client:
             auth_response = await client.get(
                 "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
@@ -312,11 +384,9 @@ async def process_session(request: Request, response: Response, x_session_id: st
             
             user_data = auth_response.json()
         
-        # Check if user exists
         user = await users_collection.find_one({"email": user_data["email"]})
         
         if not user:
-            # Create new user
             user = {
                 "email": user_data["email"],
                 "name": user_data.get("name", ""),
@@ -330,7 +400,6 @@ async def process_session(request: Request, response: Response, x_session_id: st
             result = await users_collection.insert_one(user)
             user["_id"] = result.inserted_id
         
-        # Create session with 7 days expiry
         session = {
             "user_id": str(user["_id"]),
             "email": user["email"],
@@ -340,14 +409,13 @@ async def process_session(request: Request, response: Response, x_session_id: st
         }
         await sessions_collection.insert_one(session)
         
-        # Set httpOnly cookie
         response.set_cookie(
             key="session_token",
             value=user_data["session_token"],
             httponly=True,
             secure=True,
             samesite="none",
-            max_age=7 * 24 * 60 * 60,  # 7 days
+            max_age=7 * 24 * 60 * 60,
             path="/"
         )
         
@@ -365,30 +433,22 @@ async def process_session(request: Request, response: Response, x_session_id: st
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Session processing error: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Session error: {str(e)}")
 
 @app.get("/api/auth/session")
 async def get_session(request: Request):
-    """Check if user has valid session"""
+    """Check existing session"""
     try:
-        # Get session token from cookie
         session_token = request.cookies.get("session_token")
         
         if not session_token:
             raise HTTPException(status_code=401, detail="Not authenticated")
         
-        # Find session
         session = await sessions_collection.find_one({"session_token": session_token})
         
-        if not session:
+        if not session or session["expires_at"] < datetime.now(timezone.utc):
             raise HTTPException(status_code=401, detail="Invalid session")
         
-        # Check if expired
-        if session["expires_at"] < datetime.now(timezone.utc):
-            await sessions_collection.delete_one({"_id": session["_id"]})
-            raise HTTPException(status_code=401, detail="Session expired")
-        
-        # Get user data
         user = await users_collection.find_one({"_id": ObjectId(session["user_id"])})
         
         if not user:
@@ -412,18 +472,16 @@ async def get_session(request: Request):
 
 @app.post("/api/auth/logout")
 async def logout(request: Request, response: Response):
-    """Logout user and clear session"""
+    """Logout user"""
     try:
         session_token = request.cookies.get("session_token")
         
         if session_token:
-            # Delete session from database
             await sessions_collection.delete_one({"session_token": session_token})
         
-        # Clear cookie
         response.delete_cookie(key="session_token", path="/")
         
-        return {"success": True, "message": "Logged out successfully"}
+        return {"success": True, "message": "Logged out"}
     
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Logout error: {str(e)}")
