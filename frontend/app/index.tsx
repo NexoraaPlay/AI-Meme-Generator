@@ -1215,4 +1215,73 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontWeight: 'bold',
   },
+  loginContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loginContent: {
+    width: '85%',
+    alignItems: 'center',
+  },
+  loginLogo: {
+    fontSize: 80,
+    marginBottom: 24,
+  },
+  loginTitle: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  loginSubtitle: {
+    fontSize: 18,
+    color: COLORS.textSecondary,
+    marginBottom: 40,
+  },
+  loginFeatures: {
+    width: '100%',
+    backgroundColor: COLORS.cardBg,
+    padding: 24,
+    borderRadius: 16,
+    marginBottom: 32,
+  },
+  loginFeature: {
+    fontSize: 16,
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  googleLoginButton: {
+    width: '100%',
+    backgroundColor: '#fff',
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  googleLoginText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#000',
+  },
+  guestButton: {
+    width: '100%',
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    padding: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  guestButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  langSwitcher: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 16,
+  },
 });
